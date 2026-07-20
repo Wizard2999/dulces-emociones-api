@@ -1,0 +1,186 @@
+// ═══════════════════════════════════════════════════════════
+//  Prisma Schema - Dulces Emociones
+// ═══════════════════════════════════════════════════════════
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Usuarios (Admin/Staff) ─────────────────────────────────
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  name         String
+  role         UserRole @default(STAFF)
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@map("users")
+}
+
+enum UserRole {
+  ADMIN
+  STAFF
+}
+
+// ─── Categorías ─────────────────────────────────────────────
+
+model Category {
+  id        String    @id @default(cuid())
+  name      String
+  slug      String    @unique
+  subtitle  String?
+  order     Int       @default(0)
+  active    Boolean   @default(true)
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+  products  Product[]
+
+  @@map("categories")
+}
+
+// ─── Productos ──────────────────────────────────────────────
+
+model Product {
+  id          String      @id @default(cuid())
+  title       String
+  description String?
+  price       Int         // Precio en pesos (sin decimales)
+  image       String?
+  badge       String?
+  badgeStyle  BadgeStyle?
+  pills       String[]    // Array de tags/pills
+  featured    Boolean     @default(false)
+  active      Boolean     @default(true)
+  order       Int         @default(0)
+  categoryId  String      @map("category_id")
+  category    Category    @relation(fields: [categoryId], references: [id])
+  createdAt   DateTime    @default(now()) @map("created_at")
+  updatedAt   DateTime    @updatedAt @map("updated_at")
+
+  orderItems OrderItem[]
+
+  @@map("products")
+}
+
+enum BadgeStyle {
+  RED
+  ORANGE
+  WHITE
+}
+
+// ─── Personalizaciones (Salsas, Coberturas, Toppings) ───────
+
+model Customization {
+  id        String              @id @default(cuid())
+  name      String
+  type      CustomizationType
+  price     Int                 @default(0) // 0 si está incluido
+  active    Boolean             @default(true)
+  order     Int                 @default(0)
+  createdAt DateTime            @default(now()) @map("created_at")
+  updatedAt DateTime            @updatedAt @map("updated_at")
+
+  @@map("customizations")
+}
+
+enum CustomizationType {
+  SAUCE    // Salsas (chocolate, arequipe, leche condensada)
+  GLAZING  // Coberturas (chocolate blanco, negro)
+  TOPPING  // Toppings (oreo, maní)
+  ADDITION // Adiciones para gomitas (tajín, chamoy, etc.)
+}
+
+// ─── Pedidos ────────────────────────────────────────────────
+
+model Order {
+  id              String        @id @default(cuid())
+  orderNumber     Int           @unique @default(autoincrement()) @map("order_number")
+  customerName    String        @map("customer_name")
+  phone           String?
+  address         String?
+  coordsLat       Float?        @map("coords_lat")
+  coordsLng       Float?        @map("coords_lng")
+  coordsAccuracy  Float?        @map("coords_accuracy")
+  zone            String?
+  zoneCost        Int           @default(0) @map("zone_cost")
+  subtotal        Int           @default(0)
+  total           Int           @default(0)
+  notes           String?
+
+  // Estado del pedido
+  status          OrderStatus   @default(PENDING)
+
+  // Pago
+  paymentMethod   PaymentMethod @map("payment_method")
+  paymentStatus   PaymentStatus @default(PENDING) @map("payment_status")
+  cashAmount      Int?          @map("cash_amount")
+  transferAmount  Int?          @map("transfer_amount")
+  transferReceipt String?       @map("transfer_receipt") // URL del comprobante
+
+  // Timestamps
+  createdAt       DateTime      @default(now()) @map("created_at")
+  updatedAt       DateTime      @updatedAt @map("updated_at")
+  completedAt     DateTime?     @map("completed_at")
+
+  items           OrderItem[]
+
+  @@map("orders")
+}
+
+enum OrderStatus {
+  PENDING     // Pendiente
+  PREPARING   // Preparando
+  ON_THE_WAY  // En camino
+  DELIVERED   // Entregado
+  CANCELLED   // Cancelado
+}
+
+enum PaymentMethod {
+  CASH        // Efectivo
+  TRANSFER    // Transferencia
+  MIXED       // Mixto
+}
+
+enum PaymentStatus {
+  PENDING     // Pendiente
+  PARTIAL     // Parcial
+  PAID        // Pagado
+}
+
+// ─── Items del Pedido ───────────────────────────────────────
+
+model OrderItem {
+  id             String   @id @default(cuid())
+  orderId        String   @map("order_id")
+  order          Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId      String   @map("product_id")
+  product        Product  @relation(fields: [productId], references: [id])
+  productTitle   String   @map("product_title") // Snapshot del título
+  productPrice   Int      @map("product_price") // Snapshot del precio
+  quantity       Int      @default(1)
+  customizations Json     @default("[]") // Array de personalizaciones seleccionadas
+  subtotal       Int      @default(0)
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  @@map("order_items")
+}
+
+// ─── Configuración del Negocio ──────────────────────────────
+
+model Config {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  value     Json
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("config")
+}

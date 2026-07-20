@@ -1,0 +1,21 @@
+# docker-compose para desarrollo local (solo BD)
+# Usar: docker-compose -f docker-compose.dev.yml up -d
+
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: dulces-postgres-dev
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: dulces
+      POSTGRES_PASSWORD: dulces123
+      POSTGRES_DB: dulces_emociones
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_dev_data:/var/lib/postgresql/data
+
+volumes:
+  postgres_dev_data:
