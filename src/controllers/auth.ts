@@ -1,10 +1,8 @@
 import type { Request, Response, NextFunction } from 'express';
+import bcrypt from 'bcrypt';
+import { prisma } from '../utils/prisma.js';
 import { createError } from '../middleware/errorHandler.js';
 import { AUTH_COOKIE_NAME } from '../middleware/auth.js';
-// import { prisma } from '../utils/prisma.js';
-
-// En producción usar bcrypt para hash de contraseñas
-// import bcrypt from 'bcrypt';
 
 const COOKIE_OPTIONS = {
   httpOnly: true,
@@ -15,38 +13,50 @@ const COOKIE_OPTIONS = {
 };
 
 export async function login(req: Request, res: Response, next: NextFunction) {
-  const { email, password } = req.body;
+  try {
+    const { email, password } = req.body;
 
-  if (!email || !password) {
-    return next(createError('Email y contraseña son requeridos', 400));
-  }
+    if (!email || !password) {
+      return next(createError('Email y contraseña son requeridos', 400));
+    }
 
-  // TODO: Implementar con Prisma
-  // const user = await prisma.user.findUnique({ where: { email } });
-  // const isValid = await bcrypt.compare(password, user.passwordHash);
+    // Buscar usuario en la BD
+    const user = await prisma.user.findUnique({
+      where: { email: email.toLowerCase().trim() },
+    });
 
-  // Usuario temporal para desarrollo
-  if (email === 'admin@dulcesemociones.com' && password === 'admin123') {
+    if (!user || !user.active) {
+      return next(createError('Credenciales inválidas', 401));
+    }
+
+    // Verificar contraseña
+    const isValidPassword = await bcrypt.compare(password, user.passwordHash);
+    if (!isValidPassword) {
+      return next(createError('Credenciales inválidas', 401));
+    }
+
+    // Crear sesión en cookie
     const session = {
-      id: '1',
-      email,
-      role: 'admin',
+      id: user.id,
+      email: user.email,
+      role: user.role.toLowerCase(),
     };
 
     res.cookie(AUTH_COOKIE_NAME, JSON.stringify(session), COOKIE_OPTIONS);
 
-    return res.json({
+    res.json({
       success: true,
       data: {
-        id: session.id,
-        email: session.email,
-        role: session.role,
+        id: user.id,
+        email: user.email,
+        name: user.name,
+        role: user.role.toLowerCase(),
       },
       message: 'Login exitoso',
     });
+  } catch (error) {
+    next(error);
   }
-
-  return next(createError('Credenciales inválidas', 401));
 }
 
 export async function logout(_req: Request, res: Response) {
@@ -57,9 +67,88 @@ export async function logout(_req: Request, res: Response) {
   });
 }
 
-export async function getCurrentUser(req: Request, res: Response) {
-  res.json({
-    success: true,
-    data: req.user,
-  });
+export async function getCurrentUser(req: Request, res: Response, next: NextFunction) {
+  try {
+    if (!req.user) {
+      return next(createError('No autorizado', 401));
+    }
+
+    // Obtener datos actualizados del usuario
+    const user = await prisma.user.findUnique({
+      where: { id: req.user.id },
+      select: {
+        id: true,
+        email: true,
+        name: true,
+        role: true,
+        createdAt: true,
+      },
+    });
+
+    if (!user) {
+      res.clearCookie(AUTH_COOKIE_NAME);
+      return next(createError('Usuario no encontrado', 404));
+    }
+
+    res.json({
+      success: true,
+      data: {
+        id: user.id,
+        email: user.email,
+        name: user.name,
+        role: user.role.toLowerCase(),
+        createdAt: user.createdAt,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+// ─── Funciones adicionales para admin ───────────────────────
+
+export async function changePassword(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { currentPassword, newPassword } = req.body;
+
+    if (!req.user) {
+      return next(createError('No autorizado', 401));
+    }
+
+    if (!currentPassword || !newPassword) {
+      return next(createError('Contraseña actual y nueva son requeridas', 400));
+    }
+
+    if (newPassword.length < 6) {
+      return next(createError('La nueva contraseña debe tener al menos 6 caracteres', 400));
+    }
+
+    const user = await prisma.user.findUnique({
+      where: { id: req.user.id },
+    });
+
+    if (!user) {
+      return next(createError('Usuario no encontrado', 404));
+    }
+
+    // Verificar contraseña actual
+    const isValid = await bcrypt.compare(currentPassword, user.passwordHash);
+    if (!isValid) {
+      return next(createError('Contraseña actual incorrecta', 400));
+    }
+
+    // Actualizar contraseña
+    const newHash = await bcrypt.hash(newPassword, 10);
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { passwordHash: newHash },
+    });
+
+    res.json({
+      success: true,
+      message: 'Contraseña actualizada exitosamente',
+    });
+  } catch (error) {
+    next(error);
+  }
 }
